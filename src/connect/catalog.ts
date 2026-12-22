@@ -1,5 +1,8 @@
 import {
   BadRequestException,
+  Body,
+  Patch,
+  ConflictException,
   Controller,
   Get,
   Inject,
@@ -9,7 +12,8 @@ import {
   Query,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import { Catalog, Student } from "../shared/models";
+import { registration } from "./registration";
+import { Catalog, Student, StudentInput } from "../shared/models";
 import { Store } from "../shared/store";
 import { UniversitySource } from "./adapters";
 export const normalize = (x: string) =>
@@ -23,9 +27,31 @@ export class AcademicRepository {
   read() {
     return this.store.get<Catalog>("catalog");
   }
+  async register(input: StudentInput, id?: string) {
+    const catalog = await this.read();
+    if (!catalog)
+      throw new ServiceUnavailableException("Catálogo sin sincronizar");
+    const student = registration(catalog, input, id);
+    const students = [
+      student,
+      ...catalog.students.filter((s) => s.id !== student.id),
+    ];
+    await this.store.save(
+      "catalog",
+      { ...catalog, students, version: catalog.version + 1 },
+      catalog.version,
+    );
+    return student;
+  }
   async replace(students: Student[]) {
     const old = await this.read();
     const v = old?.version ?? 0;
+    const own = old?.students.filter((s) => s.local) ?? [];
+    if (own.some((s) => students.some((t) => t.id === s.id)))
+      throw new ConflictException(
+        "La actualización coincide con una matrícula local.",
+      );
+    students = [...own, ...students];
     const next = {
       students,
       version: v + 1,
@@ -40,6 +66,9 @@ export class CatalogService {
     private sources: UniversitySource[],
     private repo: AcademicRepository,
   ) {}
+  register(input: StudentInput, id?: string) {
+    return this.repo.register(input, id);
+  }
   async sync() {
     const results = await Promise.allSettled(this.sources.map((s) => s.list()));
     const failed = this.sources.filter(
@@ -84,6 +113,15 @@ export class CatalogService {
 @Controller("api")
 export class CatalogController {
   constructor(@Inject(CatalogService) private catalog: CatalogService) {}
+  @Post("students") add(@Body() input: StudentInput) {
+    return this.catalog.register(input);
+  }
+  @Patch("students/:id") edit(
+    @Param("id") id: string,
+    @Body() input: StudentInput,
+  ) {
+    return this.catalog.register(input, id);
+  }
   @Post("sync") sync() {
     return this.catalog.sync();
   }

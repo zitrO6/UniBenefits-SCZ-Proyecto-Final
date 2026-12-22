@@ -35,6 +35,10 @@ import type {
 } from "../src/shared/models";
 import "./style.css";
 import "./studio.css";
+import "./academy.css";
+import { Campus } from "./campus";
+import { Registration } from "./registration";
+import { UserRoundPlus, Pencil as EditStudent } from "lucide-react";
 import { kindOf } from "../src/shared/models";
 import { evaluate } from "../src/benefits/strategies";
 import {
@@ -237,12 +241,17 @@ function Directory({
   students: Student[];
   open: (s: Student) => void;
 }) {
+  const [origin, setOrigin] = useState("Todas"),
+    [expanded, expand] = useState(false);
+  const own = students.filter((s) => s.local).length;
   const [order, sort] = useState("default");
   const [q, search] = useState(initial),
     [filters, set] = useState<Record<string, string>>({}),
     [page, go] = useState(0);
   const rows = students.filter(
     (s) =>
+      (origin === "Todas" ||
+        (origin === "Mis registros" ? s.local : !s.local)) &&
       normalize(s.name + " " + s.id + " " + s.doc).includes(
         normalize(q.trim()),
       ) &&
@@ -266,11 +275,23 @@ function Directory({
   };
   const current = Math.min(page, Math.max(0, Math.ceil(rows.length / 8) - 1));
   return (
-    <section className="panel">
+    <section className={"panel roster" + (expanded ? " expanded" : "")}>
       <div className="pair">
-        <h2>
-          Matrículas <span className="count">{rows.length}</span>
-        </h2>
+        <div className="origins">
+          {["Todas", "Mis registros", "Ejemplos"].map((label, i) => (
+            <button
+              key={label}
+              aria-pressed={origin === label}
+              onClick={() => {
+                setOrigin(label);
+                go(0);
+              }}
+            >
+              {label}
+              <span>{[students.length, own, students.length - own][i]}</span>
+            </button>
+          ))}
+        </div>
         <button
           className="plain"
           disabled={!rows.length}
@@ -280,19 +301,28 @@ function Directory({
           Exportar CSV
         </button>
       </div>
-      <label className="search">
-        <Search />
-        <input
-          type="search"
-          aria-label="Buscar estudiante"
-          value={q}
-          onChange={(e) => {
-            go(0);
-            search(e.target.value);
-          }}
-          placeholder="Buscar por nombre, documento o matrícula"
-        />
-      </label>
+      <div className="tools">
+        <label className="search">
+          <Search />
+          <input
+            type="search"
+            aria-label="Buscar estudiante"
+            value={q}
+            onChange={(e) => {
+              go(0);
+              search(e.target.value);
+            }}
+            placeholder="Buscar por nombre, documento o matrícula"
+          />
+        </label>
+        <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
+          <SlidersHorizontal />
+          Filtros
+          {Object.values(filters).some(Boolean) || order !== "default"
+            ? " •"
+            : ""}
+        </button>
+      </div>
       <div className="filters">
         {(
           [
@@ -369,10 +399,23 @@ function Directory({
                 <td>
                   <Identity s={s} />
                 </td>
-                <td>{s.university}</td>
-                <td>{s.career}</td>
                 <td>
-                  <b>{s.average}</b>
+                  <i aria-hidden className={"seal " + s.id[1]}>
+                    {s.id[1]}
+                  </i>
+                  {s.university}
+                </td>
+                <td>
+                  {s.career}
+                  <small>Semestre {s.semester}</small>
+                </td>
+                <td>
+                  <div className="grade">
+                    <b>{s.average}</b>
+                    <span>
+                      <i style={{ width: s.average + "%" }} />
+                    </span>
+                  </div>
                 </td>
                 <td>
                   <Tag text={s.status} />
@@ -388,7 +431,11 @@ function Directory({
         </table>
       </div>
       {!rows.length ? (
-        <p>No hay coincidencias. Probá con otros filtros.</p>
+        <p>
+          {origin === "Mis registros" && !own
+            ? "Todavía no registraste estudiantes. Usá Añadir estudiante para crear la primera matrícula."
+            : "No hay coincidencias. Probá con otros filtros."}
+        </p>
       ) : (
         <div className="pair pages">
           <button disabled={!current} onClick={() => go(current - 1)}>
@@ -1119,18 +1166,16 @@ function App() {
         />
       )}
       <aside className={menu ? "active" : ""}>
+        <button
+          className="mobile"
+          aria-label={menu ? "Cerrar menú" : "Menú"}
+          onClick={() => toggle(!menu)}
+        >
+          {menu ? <X /> : <Menu />}
+        </button>
         <div className="brand">
-          <span>
-            <GraduationCap />
-          </span>
+          <i aria-hidden />
           {isCentral ? "UniConnect" : "UniBenefits"}
-          <button
-            className="mobile"
-            aria-label="Cerrar menú"
-            onClick={() => toggle(false)}
-          >
-            <X />
-          </button>
         </div>
         <nav>
           {nav.map(([name, Icon]) => (
@@ -1153,27 +1198,19 @@ function App() {
           {isCentral ? "UniBenefits" : "UniConnect"}
           <ArrowUpRight />
         </a>
-        <div className="footer">
-          Santa Cruz de la Sierra
-          <small>Entorno académico · Datos ficticios</small>
-        </div>
-      </aside>
-      <main>
-        <header>
+        <div className="shortcuts">
           <button
-            className="mobile"
-            aria-label="Menú"
-            onClick={() => toggle(true)}
+            title="Buscar estudiante (Ctrl K)"
+            aria-label="Búsqueda rápida"
+            onClick={() => show("Buscar estudiante")}
           >
-            <Menu />
-          </button>
-          <button className="quick" onClick={() => show("Buscar estudiante")}>
             <Search />
-            Buscar estudiante<kbd>Ctrl K</kbd>
           </button>
           <button
+            title={isCentral ? "Sincronizar" : "Actualizar"}
+            aria-label={isCentral ? "Sincronizar" : "Actualizar"}
             disabled={busy}
-            className="plain refresh"
+            className="refresh"
             onClick={() =>
               run(async () => {
                 if (isCentral) await api("sync", "POST");
@@ -1183,34 +1220,28 @@ function App() {
             }
           >
             <RefreshCw />
-            {isCentral ? "Sincronizar" : "Actualizar"}
           </button>
-          {!isCentral && (
-            <button
-              className="bell"
-              aria-label="Solicitudes pendientes"
-              onClick={() => {
-                navigate("Solicitudes");
-                limit("En revisión");
-              }}
-            >
-              <Clock3 />
-              {pending.length > 0 && <em>{pending.length}</em>}
-            </button>
-          )}
-        </header>
+        </div>
+      </aside>
+      <main>
         <article>
           <div className="pair heading">
+            <Campus />
             <div>
-              <h1>{page === "Resumen" ? "Panel general" : page}</h1>
+              <h1>
+                {page === "Resumen"
+                  ? "Panel de beneficios"
+                  : page === "Estudiantes"
+                    ? "Directorio estudiantil"
+                    : page}
+              </h1>
               <p>
                 {
                   (
                     {
                       Resumen:
                         "Seguimiento de beneficios y solicitudes estudiantiles.",
-                      Estudiantes:
-                        "Consulta de matrículas, carreras y rendimiento académico.",
+                      Estudiantes: `${new Set(students.map((s) => s.doc)).size} estudiantes · ${students.length} matrículas · 3 universidades`,
                       Beneficios:
                         "Configurá la cobertura y los criterios de cada beneficio.",
                       Solicitudes:
@@ -1226,25 +1257,41 @@ function App() {
                 }
               </p>
             </div>
-            {!isCentral &&
-              (page === "Beneficios" ? (
-                <button className="primary" onClick={() => editor()}>
-                  <Plus />
-                  Nuevo beneficio
+            <div className="heroactions">
+              {(page === "Resumen" || page === "Estudiantes") && (
+                <button
+                  className={page === "Resumen" ? "ghost" : "primary"}
+                  disabled={!catalog || busy}
+                  onClick={() => {
+                    close();
+                    show("Añadir estudiante");
+                  }}
+                >
+                  <UserRoundPlus />
+                  Añadir estudiante
                 </button>
-              ) : (
-                page !== "Simulador" &&
-                page !== "Reportes" && (
-                  <button
-                    className="primary"
-                    disabled={busy || !active.length}
-                    onClick={() => start()}
-                  >
+              )}
+              {page !== "Estudiantes" &&
+                !isCentral &&
+                (page === "Beneficios" ? (
+                  <button className="primary" onClick={() => editor()}>
                     <Plus />
-                    Nueva solicitud
+                    Nuevo beneficio
                   </button>
-                )
-              ))}
+                ) : (
+                  page !== "Simulador" &&
+                  page !== "Reportes" && (
+                    <button
+                      className="primary"
+                      disabled={busy || !active.length}
+                      onClick={() => start()}
+                    >
+                      <Plus />
+                      Nueva solicitud
+                    </button>
+                  )
+                ))}
+            </div>
           </div>
           {!dialog && alert}
           {message && (
@@ -1304,9 +1351,9 @@ function App() {
                           className="ring"
                           style={{
                             background:
-                              "conic-gradient(#6355d9 0 " +
+                              "conic-gradient(#307961 0 " +
                               (100 * count) / (students.length || 1) +
-                              "%, #edf0f7 0)",
+                              "%, #e9ebdf 0)",
                           }}
                         >
                           <div>
@@ -1658,6 +1705,31 @@ function App() {
                     {student ? (
                       <>
                         <Profile s={student} />
+                        {student.local && (
+                          <button
+                            className="editstudent"
+                            onClick={() => {
+                              fail("");
+                              show("Editar estudiante");
+                            }}
+                          >
+                            <EditStudent />
+                            Editar estudiante
+                          </button>
+                        )}
+                        {students
+                          .filter(
+                            (s) => s.doc === student.doc && s.id !== student.id,
+                          )
+                          .map((s) => (
+                            <button
+                              key={s.id}
+                              className="linkedrow"
+                              onClick={() => profile(s)}
+                            >
+                              {s.university} · {s.career} <ArrowRight />
+                            </button>
+                          ))}
                         {compare(student)}
                       </>
                     ) : (
@@ -1677,12 +1749,45 @@ function App() {
       </main>
       {dialog && (
         <Modal
+          key={dialog}
           title={dialog}
           close={() => {
             if (!busy) close();
           }}
         >
           {alert}
+          {(dialog === "Añadir estudiante" ||
+            dialog === "Editar estudiante") && (
+            <Registration
+              current={student}
+              all={students}
+              busy={busy}
+              save={(input) =>
+                void run(async () => {
+                  const saved = await api<Student>(
+                    student
+                      ? "students/" + encodeURIComponent(student.id)
+                      : "students",
+                    student ? "PATCH" : "POST",
+                    input,
+                  );
+                  setCatalog(
+                    (prev) =>
+                      prev && {
+                        ...prev,
+                        students: [
+                          saved,
+                          ...prev.students.filter((s) => s.id !== saved.id),
+                        ],
+                      },
+                  );
+                  profile(saved);
+                  notify(student ? "Cambios guardados." : "Matrícula creada.");
+                  await load();
+                })
+              }
+            />
+          )}
           {(dialog === "Buscar estudiante" ||
             schools.includes(dialog) ||
             dialog === "Matrículas elegibles") && (
@@ -1702,6 +1807,29 @@ function App() {
           {dialog === "Ficha académica" && student && (
             <>
               <Profile s={student} />
+              {student.local && (
+                <button
+                  className="editstudent"
+                  onClick={() => {
+                    fail("");
+                    show("Editar estudiante");
+                  }}
+                >
+                  <EditStudent />
+                  Editar estudiante
+                </button>
+              )}
+              {students
+                .filter((s) => s.doc === student.doc && s.id !== student.id)
+                .map((s) => (
+                  <button
+                    key={s.id}
+                    className="linkedrow"
+                    onClick={() => profile(s)}
+                  >
+                    {s.university} · {s.career} <ArrowRight />
+                  </button>
+                ))}
               {isCentral ? (
                 <>
                   <p>
@@ -1765,6 +1893,29 @@ function App() {
               ) : (
                 <>
                   <Profile s={student} />
+                  {student.local && (
+                    <button
+                      className="editstudent"
+                      onClick={() => {
+                        fail("");
+                        show("Editar estudiante");
+                      }}
+                    >
+                      <EditStudent />
+                      Editar estudiante
+                    </button>
+                  )}
+                  {students
+                    .filter((s) => s.doc === student.doc && s.id !== student.id)
+                    .map((s) => (
+                      <button
+                        key={s.id}
+                        className="linkedrow"
+                        onClick={() => profile(s)}
+                      >
+                        {s.university} · {s.career} <ArrowRight />
+                      </button>
+                    ))}
                   <button
                     className="plain"
                     disabled={busy}

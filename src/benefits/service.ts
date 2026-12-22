@@ -12,7 +12,13 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { Store } from "../shared/store";
-import { Portfolio, RequestRecord, Rule, kindOf } from "../shared/models";
+import {
+  StudentInput,
+  Portfolio,
+  RequestRecord,
+  Rule,
+  kindOf,
+} from "../shared/models";
 import { AcademicGateway } from "./adapter";
 import { defaults, evaluate } from "./strategies";
 export class BenefitRepository {
@@ -160,6 +166,15 @@ export class BenefitsController {
   constructor(@Inject(BenefitService) private service: BenefitService) {}
   @Get("portfolio") portfolio() {
     return this.service.repo.read();
+  }
+  @Post("students") add(@Body() body: StudentInput) {
+    return this.service.gateway.register(body);
+  }
+  @Patch("students/:id") edit(
+    @Param("id") id: string,
+    @Body() body: StudentInput,
+  ) {
+    return this.service.gateway.register(body, id);
   }
   @Get("students") list() {
     return this.service.gateway.list();

@@ -11,7 +11,7 @@ UNIBENEFITS SCZ  /  PROGRAMACIÓN IV
 5. Detené los servicios con Ctrl+C. Al reiniciar se mantienen las solicitudes.
 
 Si abrís el proyecto en VS Code, podés usar node portable/server.cjs
-desde la carpeta Final-SCZ. El paquete incluye una compilación sin conexión.
+desde la carpeta que contiene INICIAR.cmd. El paquete incluye una compilación sin conexión.
 Para correr cambios del código fuente, usá npm ci y luego npm start.
 
 README.md contiene las pruebas, la configuración opcional de PostgreSQL

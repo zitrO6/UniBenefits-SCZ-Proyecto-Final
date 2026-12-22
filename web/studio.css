@@ -425,7 +425,7 @@ dialog > .pair:first-child {
   margin: 5px 0;
 }
 .impact {
-  background: #f3f4fb;
+  background: #f2f5ea;
   padding: 15px;
   border-radius: 12px;
   margin: 18px 0 5px;
@@ -669,7 +669,7 @@ progress {
   }
 }
 .choices button[aria-pressed="true"] {
-  background: #eeecff;
+  background: #e9f1e4;
   box-shadow: inset 3px 0 #6859d9;
 }
 @media (max-width: 690px) {

@@ -265,6 +265,55 @@ test("Cinco servicios HTTP y persistencia", async (t) => {
         assert.equal(r.rule.name, rule.name);
       },
     );
+    const input = {
+      name: "Ana Solís",
+      doc: "SCZ-678",
+      career: "Arquitectura",
+      university: "Universidad B",
+      semester: 6,
+      average: 96,
+      status: "Activo",
+    };
+    await t.test(
+      "Alta, validación y protección del catálogo de ejemplo",
+      async () => {
+        const r = await call(5, "students", "POST", input);
+        assert.equal(r.local, true);
+        assert.match(r.id, /^UB-/);
+        await call(5, "students", "POST", input, 409);
+        await call(5, "students", "POST", { ...input, average: 102 }, 400);
+        await call(2, "students/UC-2026-001", "PATCH", input, 404);
+      },
+    );
+    await t.test(
+      "Cambios de promedio, historial, sincronización y reinicio",
+      async () => {
+        const r = (await call(2, "students")).students.find(
+          (s: Student) => s.doc === input.doc,
+        );
+        const req = await call(5, "requests", "POST", {
+          id: r.id,
+          rule: "excelencia",
+        });
+        await call(5, "students/" + r.id, "PATCH", { ...r, average: 70 });
+        await call(5, "students/" + r.id, "PATCH", r, 409);
+        await call(2, "sync", "POST");
+        await stop();
+        stop = await launch(4200, dir);
+        assert.equal(
+          (await call(5, "students")).students.find(
+            (s: Student) => s.id === r.id,
+          ).average,
+          70,
+        );
+        assert.equal(
+          (await call(5, "portfolio")).requests.find(
+            (x: { id: string }) => x.id === req.id,
+          ).student.average,
+          96,
+        );
+      },
+    );
   } finally {
     await stop();
     rmSync(dir, { recursive: true });

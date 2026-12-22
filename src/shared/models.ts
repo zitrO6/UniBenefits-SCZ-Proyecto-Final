@@ -1,4 +1,7 @@
+export type StudentInput = Omit<Student, "id" | "local">;
 export type Student = {
+  local?: boolean;
+  revision?: number;
   id: string;
   doc: string;
   name: string;
