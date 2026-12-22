@@ -1,0 +1,19 @@
+name: unibenefits-scz
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: scz
+      POSTGRES_USER: scz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definí POSTGRES_PASSWORD en .env}
+    ports:
+      - "127.0.0.1:5544:5432"
+    volumes:
+      - sczdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U scz -d scz"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+volumes:
+  sczdata:

@@ -1,0 +1,41 @@
+{
+  "name": "final-scz",
+  "version": "1.0.0",
+  "description": "UniConnect y UniBenefits SCZ · Programación IV",
+  "scripts": {
+    "build": "tsc && node tools/build.cjs",
+    "start": "npm run build && node dist/src/main.js",
+    "serve": "node dist/src/main.js",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "demo": "node tools/demo.cjs",
+    "format": "prettier --write src web tools test",
+    "portable": "npm run build && node tools/portable.cjs"
+  },
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@nestjs/common": "^11.2.15",
+    "@nestjs/core": "^11.2.15",
+    "@nestjs/platform-express": "^11.2.15",
+    "lucide-react": "^1.95.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.3",
+    "typescript": "5.9"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}
