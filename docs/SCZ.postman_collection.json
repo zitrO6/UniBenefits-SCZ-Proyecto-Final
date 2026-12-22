@@ -1,0 +1,98 @@
+{
+  "info": {
+    "name": "Proyecto final SCZ",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Universidad A",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:3101/api/students/UA-2026-001"
+      }
+    },
+    {
+      "name": "Universidad B",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:3103/api/identity/DEMO-001"
+      }
+    },
+    {
+      "name": "Universidad C",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:3104/api/alumnos?documento=DEMO-001"
+      }
+    },
+    {
+      "name": "Catálogo",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:3102/api/students"
+      }
+    },
+    {
+      "name": "Filtros",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:3102/api/students?q=perez&min=90"
+      }
+    },
+    {
+      "name": "Documento",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:3102/api/academic-records/document/DEMO-001"
+      }
+    },
+    {
+      "name": "Sincronizar",
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:3102/api/sync"
+      }
+    },
+    {
+      "name": "Reglas e historial",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:3105/api/portfolio"
+      }
+    },
+    {
+      "name": "Evaluar",
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:3105/api/evaluate",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\": \"UC-2026-001\", \"rule\": \"excelencia\"}"
+        }
+      }
+    },
+    {
+      "name": "Registrar solicitud",
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:3105/api/requests",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"id\": \"UC-2026-001\", \"rule\": \"excelencia\"}"
+        }
+      }
+    }
+  ]
+}

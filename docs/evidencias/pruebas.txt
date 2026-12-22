@@ -1,0 +1,23 @@
+✔ Umbral inclusivo y cambio de estrategia (0.737223ms)
+✔ Una matrícula inactiva con promedio alto queda fuera (0.100342ms)
+✔ C rechaza notas superiores a 10 (0.381677ms)
+✔ Una fuente caída conserva la última copia completa y detecta escrituras obsoletas (3.598915ms)
+▶ Cinco servicios HTTP y persistencia
+  ✔ Normalización A, B, C y aislamiento por matrícula (24.821843ms)
+  ✔ Filtros combinados sin tildes y búsqueda vacía (6.427787ms)
+  ✔ No se aceptan matrículas desconocidas ni promedios manipulados (12.692526ms)
+  ✔ Se evitan duplicados y decisiones sin motivo (8.566741ms)
+  ✔ Cambio de regla sin alterar el historial (12.163719ms)
+  ✔ Aprobación y cierre irreversible desde la API (5.215976ms)
+  ✔ Tras un rechazo se admite otra solicitud (7.172531ms)
+  ✔ Persistencia después de reiniciar todos los servicios (18.521929ms)
+✔ Cinco servicios HTTP y persistencia (221.449592ms)
+✔ Equivalencia de la referencia y Strategy en 144 combinaciones (0.371661ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 459.261862

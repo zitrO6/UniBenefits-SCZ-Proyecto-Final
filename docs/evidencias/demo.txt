@@ -1,0 +1,11 @@
+UniBenefits  http://127.0.0.1:3105
+UniConnect  http://127.0.0.1:3102
+A 3101 · B 3103 · C 3104 · PostgreSQL · Ctrl+C para detener
+┌─────────┬───────────────┬─────────────────┬──────────┬────────┬────────┐
+│ (index) │ Matrícula     │ Universidad     │ Promedio │ Mínimo │ Cumple │
+├─────────┼───────────────┼─────────────────┼──────────┼────────┼────────┤
+│ 0       │ 'UA-2026-001' │ 'Universidad A' │ 85       │ 90     │ 'No'   │
+│ 1       │ 'UB-2026-001' │ 'Universidad B' │ 85       │ 90     │ 'No'   │
+│ 2       │ 'UC-2026-001' │ 'Universidad C' │ 92       │ 90     │ 'Sí'   │
+└─────────┴───────────────┴─────────────────┴──────────┴────────┴────────┘
+Integración verificada. Sin cambios en el historial.

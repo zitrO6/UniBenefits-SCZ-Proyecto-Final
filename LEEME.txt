@@ -1,0 +1,19 @@
+UNIBENEFITS SCZ  /  PROGRAMACIÓN IV
+
+1. Extraé todo el ZIP en una carpeta nueva, fuera de Unniconnect.
+2. Con Node.js 24 instalado, abrí INICIAR.cmd y dejá esa ventana abierta.
+3. Cuando veas las direcciones, abrí en Chrome
+   http://127.0.0.1:3105    UniBenefits
+   http://127.0.0.1:3102    UniConnect
+4. En UniBenefits pulsá Nueva solicitud y buscá DEMO-001.
+   Elegí UC-2026-001 y pulsá Comprobar requisitos. El promedio es 92.
+   Registrá la solicitud, abrila en el historial e ingresá el motivo de tu decisión.
+5. Detené los servicios con Ctrl+C. Al reiniciar se mantienen las solicitudes.
+
+Si abrís el proyecto en VS Code, podés usar node portable/server.cjs
+desde la carpeta Final-SCZ. El paquete incluye una compilación sin conexión.
+Para correr cambios del código fuente, usá npm ci y luego npm start.
+
+README.md contiene las pruebas, la configuración opcional de PostgreSQL
+y los pasos para preparar GitHub. Usá solo datos ficticios.
+En docs se encuentran el informe con campos para completar y las evidencias.
