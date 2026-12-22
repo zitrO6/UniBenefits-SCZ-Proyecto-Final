@@ -1,4 +1,4 @@
-import { Rule, Student, Result } from "../shared/models";
+import { Rule, Student, Result, kindOf } from "../shared/models";
 export const defaults: Rule[] = [
   {
     id: "excelencia",
@@ -46,7 +46,8 @@ const strategies: Record<Rule["id"], Strategy> = {
   descuento: new Merit(),
 };
 export function evaluate(student: Student, rule: Rule): Result {
-  const reasons = strategies[rule.id].check(student, rule);
+  const reasons = strategies[kindOf(rule)].check(student, rule);
+  if (rule.paused) reasons.unshift("Beneficio pausado.");
   if (student.status !== "Activo")
     reasons.unshift("Se requiere una matrícula activa.");
   return { student, rule, reasons, eligible: !reasons.length };

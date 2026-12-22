@@ -22,7 +22,7 @@ async function demo() {
   const results = [];
   for (const s of students) {
     const r = await get(3105, "evaluate", { id: s.id, rule: "excelencia" });
-    assert.equal(r.eligible, s.average >= r.rule.minimum);
+    assert.equal(r.eligible, !r.rule.paused && s.average >= r.rule.minimum);
     results.push({
       Matrícula: s.id,
       Universidad: s.university,

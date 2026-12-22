@@ -9,7 +9,9 @@ export type Student = {
   status: "Activo" | "Inactivo" | "Graduado";
 };
 export type Rule = {
-  id: "excelencia" | "academica" | "descuento";
+  id: string;
+  kind?: "excelencia" | "academica" | "descuento";
+  paused?: boolean;
   name: string;
   minimum: number;
   semester: number;
@@ -34,3 +36,14 @@ export type Portfolio = {
   version: number;
 };
 export type Catalog = { students: Student[]; updated: string; version: number };
+
+export function kindOf(r: Rule): NonNullable<Rule["kind"]> {
+  return (
+    r.kind ??
+    (r.id === "academica"
+      ? "academica"
+      : r.id === "descuento"
+        ? "descuento"
+        : "excelencia")
+  );
+}

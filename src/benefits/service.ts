@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { Store } from "../shared/store";
-import { Portfolio, RequestRecord, Rule } from "../shared/models";
+import { Portfolio, RequestRecord, Rule, kindOf } from "../shared/models";
 import { AcademicGateway } from "./adapter";
 import { defaults, evaluate } from "./strategies";
 export class BenefitRepository {
@@ -41,7 +41,10 @@ export class BenefitService {
     readonly repo: BenefitRepository,
     readonly gateway: AcademicGateway,
   ) {}
-  async assess(body: { id: string; rule: string }, save = false) {
+  async assess(
+    body: { id: string; rule: string; version?: number },
+    save = false,
+  ) {
     if (
       !/^U[ABC]-\d{4}-\d{3,}$/.test(String(body?.id)) ||
       typeof body.id !== "string"
@@ -50,6 +53,10 @@ export class BenefitService {
     const p = await this.repo.read(),
       rule = p.rules.find((r) => r.id === body.rule);
     if (!rule) throw new NotFoundException("Beneficio inexistente");
+    if (save && body.version !== undefined && p.version !== body.version)
+      throw new ConflictException(
+        "El catálogo de beneficios cambió. Cerrá y actualizá antes de continuar.",
+      );
     const result = evaluate(await this.gateway.find(body.id), rule);
     if (!save) return result;
     if (!result.eligible)
@@ -76,23 +83,55 @@ export class BenefitService {
     await this.repo.commit(p);
     return req;
   }
-  async configure(id: string, body: Rule & { version: number }) {
-    const p = await this.repo.read(),
-      rule = p.rules.find((r) => r.id === id);
-    if (!rule) throw new NotFoundException("Beneficio inexistente");
+  async configure(id: string | null, body: Rule & { version: number }) {
+    const p = await this.repo.read();
     if (body?.version !== p.version)
-      throw new ConflictException("Actualizá los requisitos antes de guardar.");
+      throw new ConflictException(
+        "Se registraron otros cambios. Cerrá y actualizá los datos.",
+      );
+    const previous = p.rules.find((r) => r.id === id);
+    if (id !== null && !previous)
+      throw new NotFoundException("Beneficio inexistente");
+    const name =
+      typeof body.name === "string"
+        ? body.name.trim().replace(/\s+/g, " ")
+        : previous?.name;
+    const kind = previous ? kindOf(previous) : body.kind;
     if (
+      !name ||
+      name.length < 3 ||
+      name.length > 55 ||
+      !kind ||
+      !["academica", "excelencia", "descuento"].includes(kind) ||
       !valid(body.minimum, 0, 100) ||
       !valid(body.percent, 1, 100) ||
-      (id === "academica" && !valid(body.semester, 1, 30))
+      (kind === "academica" && !valid(body.semester, 1, 30)) ||
+      (body.paused !== undefined && typeof body.paused !== "boolean")
     )
-      throw new BadRequestException("Revisá los valores de la regla.");
-    rule.minimum = body.minimum;
-    rule.percent = body.percent;
-    if (id === "academica") rule.semester = body.semester;
+      throw new BadRequestException(
+        "Revisá el nombre y los requisitos del beneficio.",
+      );
+    if (
+      p.rules.some(
+        (r) =>
+          r.id !== id &&
+          r.name.localeCompare(name, "es", { sensitivity: "base" }) === 0,
+      )
+    )
+      throw new ConflictException("Ya existe un beneficio con ese nombre.");
+    const next: Rule = {
+      id: id ?? randomUUID(),
+      kind,
+      name,
+      minimum: body.minimum,
+      semester: kind === "academica" ? body.semester : 1,
+      percent: body.percent,
+      paused: body.paused ?? previous?.paused ?? false,
+    };
+    if (previous) Object.assign(previous, next);
+    else p.rules.push(next);
     await this.repo.commit(p);
-    return rule;
+    return next;
   }
   async resolve(id: string, b: { state: string; note: string }) {
     const p = await this.repo.read(),
@@ -125,10 +164,14 @@ export class BenefitsController {
   @Get("students") list() {
     return this.service.gateway.list();
   }
-  @Post("evaluate") evaluate(@Body() body: { id: string; rule: string }) {
+  @Post("evaluate") evaluate(
+    @Body() body: { id: string; rule: string; version?: number },
+  ) {
     return this.service.assess(body);
   }
-  @Post("requests") submit(@Body() body: { id: string; rule: string }) {
+  @Post("requests") submit(
+    @Body() body: { id: string; rule: string; version?: number },
+  ) {
     return this.service.assess(body, true);
   }
   @Patch("requests/:id") resolve(
@@ -136,6 +179,9 @@ export class BenefitsController {
     @Body() body: { state: string; note: string },
   ) {
     return this.service.resolve(id, body);
+  }
+  @Post("rules") create(@Body() body: Rule & { version: number }) {
+    return this.service.configure(null, body);
   }
   @Patch("rules/:id") configure(
     @Param("id") id: string,

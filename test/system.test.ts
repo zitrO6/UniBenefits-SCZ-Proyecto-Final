@@ -201,6 +201,70 @@ test("Cinco servicios HTTP y persistencia", async (t) => {
         assert.equal(p.rules[0].minimum, 95);
       },
     );
+    await t.test(
+      "Crear beneficio y comprobar requisitos de avance",
+      async () => {
+        const { version } = await call(5, "portfolio");
+        const body = {
+          name: "Beca de permanencia",
+          kind: "academica",
+          semester: 5,
+          percent: 24,
+          minimum: 75,
+          version,
+        };
+        await call(
+          5,
+          "rules",
+          "POST",
+          { ...body, name: "Beca académica" },
+          409,
+        );
+        await call(5, "rules", "POST", { ...body, percent: 140 }, 400);
+        const x = await call(5, "rules", "POST", body);
+        assert.equal(
+          (await call(5, "evaluate", "POST", { id: entry.id, rule: x.id }))
+            .eligible,
+          false,
+        );
+        assert.equal(
+          (await call(5, "evaluate", "POST", { id: student.id, rule: x.id }))
+            .eligible,
+          true,
+        );
+      },
+    );
+    await t.test(
+      "Pausa bloquea el alta sin alterar la decisión pendiente y admite reactivación",
+      async () => {
+        const p = await call(5, "portfolio"),
+          rule = p.rules.at(-1),
+          body = { id: student.id, rule: rule.id };
+        const req = await call(5, "requests", "POST", body);
+        await call(5, "rules/" + rule.id, "PATCH", {
+          ...rule,
+          version: p.version + 1,
+          paused: true,
+        });
+        assert.equal((await call(5, "evaluate", "POST", body)).eligible, false);
+        await call(5, "requests/" + req.id, "PATCH", {
+          state: "Rechazada",
+          note: "Prueba de pausa",
+        });
+        await call(5, "requests", "POST", body, 400);
+        await call(5, "rules/" + rule.id, "PATCH", {
+          ...rule,
+          version: p.version + 3,
+          paused: false,
+        });
+        await call(5, "requests", "POST", { ...body, version: p.version }, 409);
+        const r = await call(5, "requests", "POST", {
+          ...body,
+          version: p.version + 4,
+        });
+        assert.equal(r.rule.name, rule.name);
+      },
+    );
   } finally {
     await stop();
     rmSync(dir, { recursive: true });

@@ -34,6 +34,30 @@ import type {
   Result,
 } from "../src/shared/models";
 import "./style.css";
+import "./studio.css";
+import { kindOf } from "../src/shared/models";
+import { evaluate } from "../src/benefits/strategies";
+import {
+  LayoutDashboard,
+  Calculator,
+  ChartColumn,
+  Printer,
+  Pencil,
+  Pause,
+  Play,
+  Check,
+  ChevronDown,
+  ArrowUpDown,
+  CalendarDays,
+  History,
+  Filter,
+  ChevronsUpDown,
+  ArrowUpRight as External,
+  SquarePen,
+  FileCheck2,
+  TrendingUp,
+} from "lucide-react";
+
 const isCentral = location.port.endsWith("2");
 const other =
   "http://127.0.0.1:" + (Number(location.port) + (isCentral ? 3 : -3));
@@ -63,18 +87,18 @@ async function api<T>(url: string, method = "GET", body?: unknown): Promise<T> {
 const info = (r: Rule) =>
   "Promedio ≥ " +
   r.minimum +
-  (r.id === "academica" ? " · Desde semestre " + r.semester : "") +
+  (kindOf(r) === "academica" ? " · Desde semestre " + r.semester : "") +
   " · Matrícula activa";
 function Tag({ text }: { text: string }) {
   return (
     <span
       className={
         "tag " +
-        (text === "Activo" || text === "Aprobada"
+        (text === "Cumple" || text === "Activo" || text === "Aprobada"
           ? "green"
           : text === "En revisión"
             ? "orange"
-            : text === "Rechazada"
+            : text === "Rechazada" || text === "No cumple"
               ? "red"
               : "gray")
       }
@@ -117,9 +141,9 @@ function Profile({ s }: { s: Student }) {
   );
 }
 function RuleIcon({ r }: { r: Rule }) {
-  const Icon = iconMap[r.id];
+  const Icon = iconMap[kindOf(r)];
   return (
-    <span className={"tile " + r.id}>
+    <span className={"tile " + kindOf(r)}>
       <Icon size={24} />
     </span>
   );
@@ -139,6 +163,7 @@ function Modal({
   }, []);
   return (
     <dialog
+      aria-label={title}
       ref={ref}
       onCancel={(e) => {
         e.preventDefault();
@@ -178,27 +203,42 @@ function csv(rows: Student[]) {
       s.status,
     ]),
   ];
+  download(cells, "matriculas");
+}
+function download(cells: (string | number)[][], file: string) {
   const content = cells
     .map((row) =>
-      row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(";"),
+      row
+        .map(
+          (v) =>
+            '"' +
+            String(v)
+              .replace(/^[=+@\-\t\r]/, (x) => "'" + x)
+              .replaceAll('"', '""') +
+            '"',
+        )
+        .join(";"),
     )
     .join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob(["\uFEFF" + content], { type: "text/csv;charset=utf-8" }),
   );
-  a.download = "matriculas.csv";
+  a.download = file + ".csv";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function Directory({
+  initial = "",
   students,
   open,
 }: {
+  initial?: string;
   students: Student[];
   open: (s: Student) => void;
 }) {
-  const [q, search] = useState(""),
+  const [order, sort] = useState("default");
+  const [q, search] = useState(initial),
     [filters, set] = useState<Record<string, string>>({}),
     [page, go] = useState(0);
   const rows = students.filter(
@@ -212,6 +252,14 @@ function Directory({
           (k === "min" ? s.average >= Number(v) : s[k as keyof Student] === v),
       ),
   );
+  if (order !== "default")
+    rows.sort((a, b) =>
+      order === "high"
+        ? b.average - a.average
+        : order === "low"
+          ? a.average - b.average
+          : a.name.localeCompare(b.name, "es"),
+    );
   const update = (k: string, v: string) => {
     go(0);
     set({ ...filters, [k]: v });
@@ -274,9 +322,23 @@ function Directory({
           value={filters.min || ""}
           onChange={(e) => update("min", e.target.value)}
         />
+        <select
+          aria-label="Orden"
+          value={order}
+          onChange={(e) => {
+            sort(e.target.value);
+            go(0);
+          }}
+        >
+          <option value="default">Orden original</option>
+          <option value="name">Nombre A–Z</option>
+          <option value="high">Mayor promedio</option>
+          <option value="low">Menor promedio</option>
+        </select>
         <button
           className="plain"
           onClick={() => {
+            sort("default");
             go(0);
             set({});
             search("");
@@ -286,7 +348,7 @@ function Directory({
         </button>
       </div>
       <div className="scroll">
-        <table>
+        <table className="list directory">
           <thead>
             <tr>
               {[
@@ -346,42 +408,512 @@ function Directory({
     </section>
   );
 }
+const money = (n: number) =>
+  "Bs " +
+  n.toLocaleString("es-BO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+const schools = ["Universidad A", "Universidad B", "Universidad C"];
+const states = ["En revisión", "Aprobada", "Rechazada"];
+const names = {
+  excelencia: "Mérito académico",
+  academica: "Mérito y semestre",
+  descuento: "Descuento por promedio",
+};
+const unique = (students: Student[]) =>
+  new Set(students.map((s) => s.doc)).size;
+const label = (r: Rule) => r.name + " · " + r.percent + "%";
+function RuleForm({
+  rule,
+  students,
+  busy,
+  save,
+}: {
+  rule?: Rule;
+  students: Student[];
+  busy: boolean;
+  save: (r: Rule) => void;
+}) {
+  const [draft, change] = useState<Rule>(
+    rule ?? {
+      id: "",
+      name: "",
+      kind: "excelencia",
+      minimum: 80,
+      percent: 25,
+      semester: 1,
+    },
+  );
+  const kind = kindOf(draft);
+  const qualified = students.filter(
+    (s) => evaluate(s, { ...draft, paused: false }).eligible,
+  ).length;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(draft);
+      }}
+    >
+      <label>
+        Nombre del beneficio
+        <input
+          required
+          minLength={3}
+          maxLength={55}
+          placeholder="Ej. Beca de permanencia"
+          value={draft.name}
+          onChange={(e) => change({ ...draft, name: e.target.value })}
+        />
+      </label>
+      <label>
+        Criterio
+        <select
+          disabled={!!rule}
+          value={kind}
+          onChange={(e) =>
+            change({ ...draft, kind: e.target.value as Rule["kind"] })
+          }
+        >
+          {Object.entries(names).map(([key, n]) => (
+            <option key={key} value={key}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="two">
+        {(["minimum", "percent"] as const).map((k, i) => (
+          <label key={k}>
+            {i ? "Cobertura (%)" : "Promedio mínimo"}
+            <input
+              type="number"
+              min={i}
+              max={100}
+              required
+              defaultValue={draft[k]}
+              onChange={(e) =>
+                change({ ...draft, [k]: Number(e.target.value) })
+              }
+            />
+          </label>
+        ))}
+      </div>
+      {kind === "academica" && (
+        <label>
+          Semestre mínimo
+          <input
+            type="number"
+            min="1"
+            max="30"
+            required
+            value={draft.semester || ""}
+            onChange={(e) =>
+              change({ ...draft, semester: Number(e.target.value) })
+            }
+          />
+        </label>
+      )}
+      <div className="impact">
+        <b>Vista previa</b>
+        <p>
+          {qualified} de {students.length} matrículas cumplirían las
+          condiciones.
+        </p>
+        <progress value={qualified} max={students.length || 1} />
+        <small>
+          Se requiere estado activo. Las solicitudes previas conservan su regla
+          original.
+        </small>
+      </div>
+      <button className="primary" disabled={busy}>
+        {rule ? "Guardar cambios" : "Crear beneficio"}
+      </button>
+    </form>
+  );
+}
+function Selector({
+  students,
+  pick,
+  selectedId,
+  placeholder = "Buscar por nombre, documento o matrícula",
+}: {
+  students: Student[];
+  pick: (s: Student) => void;
+  selectedId?: string;
+  placeholder?: string;
+}) {
+  const [q, set] = useState("");
+  const list = students.filter((s) =>
+    normalize([s.name, s.doc, s.id, s.career, s.university].join(" ")).includes(
+      normalize(q.trim()),
+    ),
+  );
+  return (
+    <>
+      <label className="search">
+        <Search />
+        <input
+          autoFocus
+          placeholder={placeholder}
+          type="search"
+          value={q}
+          onChange={(e) => set(e.target.value)}
+        />
+      </label>
+      <small>{list.length} matrículas</small>
+      <div className="choices">
+        {list.map((s) => (
+          <button
+            key={s.id}
+            aria-pressed={s.id === selectedId}
+            onClick={() => pick(s)}
+          >
+            <Identity s={s} />
+            <div className="right">
+              {s.university}
+              <small>
+                {s.average}/100 · {s.status}
+              </small>
+            </div>
+          </button>
+        ))}
+        {!list.length && <p>No encontramos esa matrícula.</p>}
+      </div>
+    </>
+  );
+}
+function Receipt({ r }: { r: RequestRecord }) {
+  return (
+    <div className="receipt">
+      <div className="pair">
+        <b>UniBenefits SCZ</b>
+        <Tag text={r.state} />
+      </div>
+      <small>
+        Folio {r.id.slice(0, 8).toUpperCase()} · Simulación académica
+      </small>
+      <Profile s={r.student} />
+      <h3>{label(r.rule)}</h3>
+      <p>{info(r.rule)}</p>
+      <div className="event">
+        <Clock3 />
+        <div>
+          <b>Solicitud registrada</b>
+          <small>{date(r.created)}</small>
+        </div>
+      </div>
+      {r.closed && (
+        <div className="event">
+          <FileCheck2 />
+          <div>
+            <b>{r.state}</b>
+            <small>{date(r.closed)}</small>
+            <p>{r.note}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+function RequestList({
+  items,
+  open,
+}: {
+  items: RequestRecord[];
+  open: (r: RequestRecord) => void;
+}) {
+  if (!items.length)
+    return (
+      <div className="empty">
+        <ClipboardCheck size={32} />
+        <b>Sin solicitudes para mostrar</b>
+        <p>Las solicitudes registradas aparecerán aquí.</p>
+      </div>
+    );
+  return (
+    <div className="scroll">
+      <table className="list requests">
+        <thead>
+          <tr>
+            {["Estudiante", "Beneficio", "Registro", "Estado", ""].map((c) => (
+              <th key={c}>{c}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((r) => (
+            <tr key={r.id} onClick={() => open(r)}>
+              <td>
+                <Identity s={r.student} />
+              </td>
+              <td>
+                {r.rule.name}
+                <small>{r.rule.percent}% de cobertura</small>
+              </td>
+              <td>{date(r.created)}</td>
+              <td>
+                <Tag text={r.state} />
+              </td>
+              <td>
+                <button className="plain" aria-label="Abrir solicitud">
+                  <ChevronRight />
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+function Reports({
+  students,
+  rules,
+  requests,
+  open,
+}: {
+  students: Student[];
+  rules: Rule[];
+  requests: RequestRecord[];
+  open: (r: RequestRecord) => void;
+}) {
+  const [uni, setUni] = useState(""),
+    [benefit, setB] = useState(""),
+    [from, setFrom] = useState(""),
+    [to, setTo] = useState("");
+  const data = requests.filter((r) => {
+    const d = new Date(r.created).toLocaleDateString("sv-SE");
+    return (
+      (!uni || r.student.university === uni) &&
+      (!benefit || r.rule.id === benefit) &&
+      (!from || d >= from) &&
+      (!to || d <= to)
+    );
+  });
+  const apply = students.filter((s) => !uni || s.university === uni);
+  const grouped = rules
+    .filter((r) => !benefit || r.id === benefit)
+    .map((r) => [
+      r.name,
+      apply.filter((s) => evaluate(s, r).eligible).length,
+      ...states.map(
+        (status) =>
+          data.filter((t) => t.rule.id === r.id && t.state === status).length,
+      ),
+    ]);
+  return (
+    <section className="panel">
+      <div className="pair">
+        <h2>Actividad por beneficio</h2>
+        <button
+          onClick={() =>
+            download(
+              [["Beneficio", "Cumplen hoy", ...states], ...grouped],
+              "resumen",
+            )
+          }
+        >
+          <Download />
+          Exportar resumen
+        </button>
+      </div>
+      <div className="filters report">
+        <select
+          aria-label="Universidad"
+          value={uni}
+          onChange={(e) => setUni(e.target.value)}
+        >
+          <option value="">Todas las universidades</option>
+          {schools.map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Beneficio"
+          value={benefit}
+          onChange={(e) => setB(e.target.value)}
+        >
+          <option value="">Todos los beneficios</option>
+          {rules.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+        <label>
+          Desde
+          <input
+            type="date"
+            value={from}
+            max={to}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+        <label>
+          Hasta
+          <input
+            type="date"
+            value={to}
+            min={from}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+        <button
+          className="plain"
+          onClick={() => {
+            setB("");
+            setUni("");
+            setFrom("");
+            setTo("");
+          }}
+        >
+          Limpiar
+        </button>
+      </div>
+      {from && to && from > to && (
+        <p className="alert">
+          La fecha inicial debe ser anterior o igual a la final.
+        </p>
+      )}
+      <div className="scroll">
+        <table className="summary">
+          <thead>
+            <tr>
+              {["Beneficio", "Cumplen hoy", ...states].map((t) => (
+                <th key={t}>{t}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {grouped.map((g, i) => (
+              <tr key={i}>
+                {g.map((v, j) => (
+                  <td key={j}>{v}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p>
+        El período filtra las solicitudes por fecha de registro. La elegibilidad
+        se calcula con las reglas activas de hoy.
+      </p>
+      <h3>Solicitudes del período · {data.length}</h3>
+      <RequestList items={data} open={open} />
+    </section>
+  );
+}
 function App() {
-  const [page, go] = useState(isCentral ? "Estudiantes" : "Beneficios"),
+  const [page, go] = useState(isCentral ? "Estudiantes" : "Resumen"),
     [menu, toggle] = useState(false);
   const [catalog, setCatalog] = useState<Catalog>(),
     [portfolio, setPortfolio] = useState<Portfolio>(),
     [error, fail] = useState(""),
     [message, notify] = useState(""),
     [busy, setBusy] = useState(false);
-  const [chosen, choose] = useState<Student>(),
+  const [dialog, show] = useState(""),
+    [student, pick] = useState<Student>(),
     [rule, select] = useState<Rule>(),
-    [result, setResult] = useState<Result>(),
     [record, view] = useState<RequestRecord>(),
-    [editing, edit] = useState(false);
-  const [query, search] = useState(""),
-    [state, setState] = useState(""),
     [note, write] = useState(""),
-    [term, find] = useState("");
-  const modal = !!(chosen || rule || record);
+    [decision, decide] = useState("");
+  const [scope, scopeTo] = useState(""),
+    [filter, setFilter] = useState(""),
+    [term, find] = useState(""),
+    [state, limit] = useState(""),
+    [amount, price] = useState("1200"),
+    [reverse, sort] = useState(false);
+  const students = catalog?.students ?? [],
+    requests = portfolio?.requests ?? [],
+    rules = portfolio?.rules ?? [],
+    active = rules.filter((r) => !r.paused);
+  const available = (s: Student) =>
+    active.filter((r) => evaluate(s, r).eligible);
+  const match = (s: Student, r: Rule) =>
+    requests.find(
+      (x) =>
+        x.student.id === s.id && x.rule.id === r.id && x.state !== "Rechazada",
+    );
+  const pending = requests.filter((x) => x.state === "En revisión");
+  const validAmount =
+    Number(amount) > 0 &&
+    Number(amount) <= 10000000 &&
+    /^\d+(\.\d{1,2})?$/.test(amount);
+  const base = Math.round(Number(amount) * 100);
+  const amountField = (
+    <label className="amount">
+      Cuota de referencia (Bs)
+      <input
+        aria-label="Cuota en bolivianos"
+        min="0.01"
+        step="0.01"
+        max="10000000"
+        type="number"
+        value={amount}
+        onChange={(e) => price(e.target.value)}
+      />
+      {!validAmount && (
+        <small className="red">
+          Usá un importe positivo hasta 10 millones, con máximo dos decimales.
+        </small>
+      )}
+    </label>
+  );
+  const nav = isCentral
+    ? ([
+        ["Estudiantes", Users],
+        ["Fuentes", Landmark],
+      ] as const)
+    : ([
+        ["Resumen", LayoutDashboard],
+        ["Estudiantes", Users],
+        ["Beneficios", Award],
+        ["Solicitudes", FileText],
+        ["Simulador", Calculator],
+        ["Reportes", ChartColumn],
+      ] as const);
   function close() {
-    if (busy) return;
-    choose(undefined);
+    show("");
+    pick(undefined);
     select(undefined);
-    setResult(undefined);
     view(undefined);
-    edit(false);
-    search("");
     write("");
+    decide("");
     fail("");
   }
   function navigate(next: string) {
     close();
     go(next);
     toggle(false);
-    setState("");
+    limit("");
     find("");
+    setFilter("");
     notify("");
+    window.scrollTo(0, 0);
+  }
+  function profile(s: Student) {
+    close();
+    pick(s);
+    show("Ficha académica");
+  }
+  function details(r: RequestRecord) {
+    close();
+    view(r);
+    show("Detalle de solicitud");
+  }
+  function start(s?: Student, r?: Rule) {
+    close();
+    pick(s);
+    select(r);
+    show("Nueva solicitud");
+  }
+  function editor(r?: Rule) {
+    close();
+    select(r);
+    show(r ? "Editar beneficio" : "Nuevo beneficio");
   }
   async function load() {
     const [c, p] = await Promise.all([
@@ -390,13 +922,15 @@ function App() {
     ]);
     setCatalog(c);
     setPortfolio(p);
+    return c;
   }
-  async function run(action: () => Promise<void>) {
+  async function run(fn: () => Promise<unknown>) {
+    if (busy) return;
     setBusy(true);
     fail("");
     notify("");
     try {
-      await action();
+      await fn();
     } catch (e) {
       fail(e instanceof Error ? e.message : "No se pudo conectar");
     } finally {
@@ -405,114 +939,189 @@ function App() {
   }
   useEffect(() => {
     document.title = isCentral ? "UniConnect SCZ" : "UniBenefits SCZ";
-    void run(load);
+    void run(async () => {
+      const c = await load();
+      const id = new URLSearchParams(location.search).get("matricula");
+      const s = c.students.find((x) => x.id === id);
+      if (s && !isCentral) {
+        profile(s);
+        history.replaceState(null, "", location.pathname);
+      }
+    });
   }, []);
-  const students = catalog?.students ?? [],
-    requests = portfolio?.requests ?? [],
-    rules = portfolio?.rules ?? [];
-  const pending = requests.filter((r) => r.state === "En revisión").length;
-  const matching = students.filter((s) =>
-    normalize([s.name, s.doc, s.id, s.university].join(" ")).includes(
-      normalize(query.trim()),
-    ),
-  );
-  const filtered = requests.filter(
-    (r) =>
-      (!state || state === r.state) &&
-      normalize(
-        [r.student.name, r.student.doc, r.student.id, r.rule.name].join(" "),
-      ).includes(normalize(term.trim())),
-  );
-  const nav = isCentral
-    ? ([
-        ["Estudiantes", Users],
-        ["Fuentes", Landmark],
-      ] as const)
-    : ([
-        ["Beneficios", Layers],
-        ["Estudiantes", Users],
-        ["Solicitudes", FileText],
-        ["Requisitos", Settings2],
-      ] as const);
+  useEffect(() => {
+    if (!message) return;
+    const id = setTimeout(() => notify(""), 4200);
+    return () => clearTimeout(id);
+  }, [message]);
+  useEffect(() => {
+    const keyboard = (e: KeyboardEvent) => {
+      if (e.key === "Escape") toggle(false);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !dialog) {
+        e.preventDefault();
+        show("Buscar estudiante");
+      }
+    };
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [dialog]);
   const alert = error && (
-    <p className="alert" role="alert">
+    <div className="alert" role="alert">
       {error}
-    </p>
+    </div>
   );
+  function changeRule(r: Rule) {
+    void run(async () => {
+      await api(r.id ? "rules/" + r.id : "rules", r.id ? "PATCH" : "POST", {
+        ...r,
+        version: portfolio?.version,
+      });
+      close();
+      await load();
+      notify("Se guardó el beneficio " + r.name + ".");
+    });
+  }
   function submit() {
     void run(async () => {
       const req = await api<RequestRecord>("requests", "POST", {
-        id: chosen!.id,
+        id: student!.id,
         rule: rule!.id,
+        version: portfolio?.version,
       });
-      close();
-      go("Solicitudes");
-      setState("");
-      find("");
-      notify("Solicitud registrada para " + req.student.name + ".");
+      navigate("Solicitudes");
       await load();
+      notify("Solicitud registrada para " + req.student.name + ".");
     });
   }
-  function resolve(decision: string) {
+  function resolve() {
     void run(async () => {
       await api("requests/" + record!.id, "PATCH", { state: decision, note });
       close();
-      notify("Decisión guardada en el historial.");
       await load();
+      notify("Decisión registrada en el historial.");
     });
   }
-  function requestTable(list: RequestRecord[]) {
-    return list.length ? (
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              {["Estudiante", "Beneficio", "Fecha", "Estado", ""].map((x) => (
-                <th key={x}>{x}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((r) => (
-              <tr key={r.id} onClick={() => view(r)}>
-                <td>
-                  <Identity s={r.student} />
-                </td>
-                <td>{r.rule.name}</td>
-                <td>{date(r.created)}</td>
-                <td>
-                  <Tag text={r.state} />
-                </td>
-                <td>
-                  <button aria-label="Abrir solicitud" className="plain">
-                    <ChevronRight />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    ) : (
-      <div className="empty">
-        <ClipboardCheck size={32} />
-        <b>
-          {requests.length ? "Sin coincidencias" : "Todavía no hay solicitudes"}
-        </b>
-        <p>
-          {requests.length
-            ? "Revisá los filtros."
-            : "Evaluá una matrícula para iniciar la primera solicitud."}
-        </p>
-      </div>
+  const filtered = requests.filter(
+    (r) =>
+      (!state || r.state === state) &&
+      (!filter || r.rule.id === filter) &&
+      normalize(
+        [
+          r.student.name,
+          r.student.doc,
+          r.student.id,
+          r.rule.name,
+          r.student.university,
+          r.id.slice(0, 8),
+        ].join(" "),
+      ).includes(normalize(term.trim())),
+  );
+  if (reverse) filtered.reverse();
+  const selected = active.find((x) => x.id === scope);
+  const eligible = (s: Student) =>
+    selected ? evaluate(s, selected).eligible : available(s).length > 0;
+  const count = students.filter(eligible).length;
+  const ranked = students
+    .filter(eligible)
+    .sort((a, b) => b.average - a.average);
+  const cards = [
+    {
+      name: "Estudiantes",
+      value: unique(students),
+      icon: Users,
+      target: "Estudiantes",
+      hint: students.length + " matrículas",
+    },
+    {
+      name: "Beneficios activos",
+      value: active.length,
+      icon: Award,
+      target: "Beneficios",
+      hint: rules.length - active.length + " pausados",
+    },
+    {
+      name: "En revisión",
+      value: pending.length,
+      icon: Clock3,
+      target: "Solicitudes",
+      hint: "Revisar solicitudes",
+      state: "En revisión",
+    },
+    {
+      name: "Aprobadas",
+      value: requests.filter((r) => r.state === "Aprobada").length,
+      icon: CheckCircle2,
+      target: "Solicitudes",
+      hint: "Ver historial",
+      state: "Aprobada",
+    },
+  ];
+  const wizard = dialog === "Nueva solicitud";
+  const result = student && rule ? evaluate(student, rule) : null;
+  const existing = student && rule ? match(student, rule) : undefined;
+  function compare(s: Student) {
+    return (
+      <>
+        {amountField}
+        <div className="comparison">
+          {[...active]
+            .sort((a, b) => b.percent - a.percent)
+            .map((r) => {
+              const v = evaluate(s, r),
+                current = match(s, r),
+                saving = Math.round((base * r.percent) / 100);
+              return (
+                <div key={r.id}>
+                  <div className="pair">
+                    <b>{label(r)}</b>
+                    <Tag
+                      text={
+                        current?.state ?? (v.eligible ? "Cumple" : "No cumple")
+                      }
+                    />
+                  </div>
+                  {v.eligible && validAmount ? (
+                    <p>
+                      Ahorraría {money(saving / 100)} · Pagaría{" "}
+                      <b>{money((base - saving) / 100)}</b>
+                    </p>
+                  ) : (
+                    <p>{v.reasons.join(" ")}</p>
+                  )}
+                  {current ? (
+                    <button className="plain" onClick={() => details(current)}>
+                      Ver solicitud
+                      <ArrowRight />
+                    </button>
+                  ) : (
+                    v.eligible && (
+                      <button className="plain" onClick={() => start(s, r)}>
+                        Solicitar
+                        <ArrowRight />
+                      </button>
+                    )
+                  )}
+                </div>
+              );
+            })}
+          {!active.length && <p>No hay beneficios activos.</p>}
+        </div>
+      </>
     );
   }
   return (
     <>
+      {menu && (
+        <button
+          className="overlay"
+          aria-label="Cerrar navegación"
+          onClick={() => toggle(false)}
+        />
+      )}
       <aside className={menu ? "active" : ""}>
         <div className="brand">
           <span>
-            <GraduationCap size={26} />
+            <GraduationCap />
           </span>
           {isCentral ? "UniConnect" : "UniBenefits"}
           <button
@@ -527,12 +1136,15 @@ function App() {
           {nav.map(([name, Icon]) => (
             <button
               key={name}
+              aria-current={page === name ? "page" : undefined}
               className={page === name ? "current" : ""}
               onClick={() => navigate(name)}
             >
               <Icon />
               {name}
-              {name === "Solicitudes" && pending > 0 && <em>{pending}</em>}
+              {name === "Solicitudes" && pending.length > 0 && (
+                <em>{pending.length}</em>
+              )}
             </button>
           ))}
         </nav>
@@ -555,9 +1167,10 @@ function App() {
           >
             <Menu />
           </button>
-          <span>{isCentral ? "UniConnect" : "UniBenefits"} SCZ</span>
-          <ChevronRight />
-          {page}
+          <button className="quick" onClick={() => show("Buscar estudiante")}>
+            <Search />
+            Buscar estudiante<kbd>Ctrl K</kbd>
+          </button>
           <button
             disabled={busy}
             className="plain refresh"
@@ -572,157 +1185,351 @@ function App() {
             <RefreshCw />
             {isCentral ? "Sincronizar" : "Actualizar"}
           </button>
+          {!isCentral && (
+            <button
+              className="bell"
+              aria-label="Solicitudes pendientes"
+              onClick={() => {
+                navigate("Solicitudes");
+                limit("En revisión");
+              }}
+            >
+              <Clock3 />
+              {pending.length > 0 && <em>{pending.length}</em>}
+            </button>
+          )}
         </header>
         <article>
           <div className="pair heading">
             <div>
-              <h1>
-                {page === "Beneficios" ? "Beneficios estudiantiles" : page}
-              </h1>
+              <h1>{page === "Resumen" ? "Panel general" : page}</h1>
               <p>
-                {page === "Beneficios"
-                  ? "Consultá los requisitos y registrá solicitudes por matrícula."
-                  : page === "Estudiantes"
-                    ? "Explorá los registros académicos de las tres universidades."
-                    : page === "Solicitudes"
-                      ? "Revisá las solicitudes y consultá las decisiones anteriores."
-                      : page === "Fuentes"
-                        ? "Última sincronización completa del catálogo."
-                        : "Los cambios solo se aplican a evaluaciones nuevas."}
+                {
+                  (
+                    {
+                      Resumen:
+                        "Seguimiento de beneficios y solicitudes estudiantiles.",
+                      Estudiantes:
+                        "Consulta de matrículas, carreras y rendimiento académico.",
+                      Beneficios:
+                        "Configurá la cobertura y los criterios de cada beneficio.",
+                      Solicitudes:
+                        "Revisá cada caso y consultá las decisiones registradas.",
+                      Simulador:
+                        "Compará cuánto pagaría un estudiante con cada opción por separado.",
+                      Reportes:
+                        "Consultá la actividad por universidad, período y beneficio.",
+                      Fuentes:
+                        "Registros de la última sincronización completa.",
+                    } as Record<string, string>
+                  )[page]
+                }
               </p>
             </div>
-            {!isCentral && page !== "Requisitos" && (
-              <button
-                className="primary"
-                disabled={busy || !portfolio}
-                onClick={() => select(rules[0])}
-              >
-                <Plus />
-                Nueva solicitud
-              </button>
-            )}
+            {!isCentral &&
+              (page === "Beneficios" ? (
+                <button className="primary" onClick={() => editor()}>
+                  <Plus />
+                  Nuevo beneficio
+                </button>
+              ) : (
+                page !== "Simulador" &&
+                page !== "Reportes" && (
+                  <button
+                    className="primary"
+                    disabled={busy || !active.length}
+                    onClick={() => start()}
+                  >
+                    <Plus />
+                    Nueva solicitud
+                  </button>
+                )
+              ))}
           </div>
-          {!modal && alert}
+          {!dialog && alert}
           {message && (
-            <div className="notice" role="status">
+            <div className="toast" role="status">
+              <CheckCircle2 size={20} />
               {message}
             </div>
           )}
           {!catalog && busy && <p>Cargando datos…</p>}
           {catalog && (
             <>
-              {page === "Beneficios" && (
+              {page === "Resumen" && (
                 <>
-                  <div className="stats">
-                    {(
-                      [
-                        [
-                          Users,
-                          "Estudiantes",
-                          new Set(students.map((s) => s.doc)).size,
-                          "Estudiantes",
-                        ],
-                        [Clock3, "En revisión", pending, "Solicitudes"],
-                        [
-                          CheckCircle2,
-                          "Aprobadas",
-                          requests.filter((r) => r.state === "Aprobada").length,
-                          "Solicitudes",
-                        ],
-                      ] as const
-                    ).map(([Icon, title, value, target]) => (
-                      <button
-                        key={title}
-                        onClick={() => {
-                          navigate(target);
-                          if (title !== "Estudiantes")
-                            setState(
-                              title === "Aprobadas" ? "Aprobada" : title,
+                  <div className="metrics">
+                    {cards.map(
+                      ({ name, value, icon: Icon, target, hint, state }) => (
+                        <button
+                          key={name}
+                          onClick={() => {
+                            navigate(target);
+                            if (state) limit(state);
+                          }}
+                        >
+                          <span className="metric-icon">
+                            <Icon />
+                          </span>
+                          <span>
+                            {name}
+                            <strong>{value}</strong>
+                          </span>
+                          <small>
+                            {hint} <ChevronRight />
+                          </small>
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  <div className="analysis">
+                    <section className="panel">
+                      <div className="pair">
+                        <h2>Elegibilidad por universidad</h2>
+                        <select
+                          aria-label="Ver elegibilidad"
+                          value={selected?.id ?? ""}
+                          onChange={(e) => scopeTo(e.target.value)}
+                        >
+                          <option value="">Algún beneficio</option>
+                          {active.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="distribution">
+                        <div
+                          className="ring"
+                          style={{
+                            background:
+                              "conic-gradient(#6355d9 0 " +
+                              (100 * count) / (students.length || 1) +
+                              "%, #edf0f7 0)",
+                          }}
+                        >
+                          <div>
+                            <strong>
+                              {Math.round(
+                                (100 * count) / (students.length || 1),
+                              )}
+                              %
+                            </strong>
+                            <small>
+                              {count} de {students.length}
+                            </small>
+                          </div>
+                        </div>
+                        <div className="bars">
+                          {schools.map((u, i) => {
+                            const rows = students.filter(
+                                (s) => s.university === u,
+                              ),
+                              n = rows.filter(eligible).length;
+                            return (
+                              <button
+                                key={u}
+                                onClick={() => {
+                                  show(u);
+                                }}
+                              >
+                                <span>
+                                  {u}
+                                  <b>
+                                    {n} / {rows.length}
+                                  </b>
+                                </span>
+                                <div>
+                                  <i
+                                    style={{
+                                      width:
+                                        (100 * n) / (rows.length || 1) + "%",
+                                    }}
+                                  />
+                                </div>
+                              </button>
                             );
-                        }}
+                          })}
+                        </div>
+                      </div>
+                      <small>
+                        Matrículas que cumplen los requisitos de la opción
+                        seleccionada.
+                      </small>
+                    </section>
+                    <section className="panel stack">
+                      <div className="pair">
+                        <h2>Beneficios</h2>
+                        <button
+                          className="plain"
+                          onClick={() => navigate("Beneficios")}
+                        >
+                          Gestionar
+                          <ChevronRight />
+                        </button>
+                      </div>
+                      {active.slice(0, 3).map((r) => (
+                        <button
+                          className="offering"
+                          key={r.id}
+                          onClick={() => start(undefined, r)}
+                        >
+                          <RuleIcon r={r} />
+                          <span>
+                            {r.name}
+                            <small>Mínimo {r.minimum}/100</small>
+                          </span>
+                          <strong>{r.percent}%</strong>
+                        </button>
+                      ))}
+                      {!active.length && (
+                        <p>Activá un beneficio para recibir solicitudes.</p>
+                      )}
+                    </section>
+                  </div>
+                  <section className="panel">
+                    <div className="pair">
+                      <h2>
+                        {requests.length
+                          ? "Solicitudes recientes"
+                          : "Matrículas que cumplen los requisitos"}
+                      </h2>
+                      <button
+                        className="plain"
+                        onClick={() =>
+                          requests.length
+                            ? navigate("Solicitudes")
+                            : show("Matrículas elegibles")
+                        }
                       >
-                        <Icon />
-                        <span>{title}</span>
-                        <strong>{value}</strong>
+                        Ver todas
+                        <ChevronRight />
                       </button>
-                    ))}
-                  </div>
-                  <div className="pair section">
-                    <h2>Beneficios disponibles</h2>
-                    <button
-                      className="plain"
-                      onClick={() => navigate("Requisitos")}
-                    >
-                      <SlidersHorizontal />
-                      Editar requisitos
-                    </button>
-                  </div>
+                    </div>
+                    {requests.length ? (
+                      <RequestList
+                        items={requests.slice(0, 5)}
+                        open={details}
+                      />
+                    ) : (
+                      <div className="scroll">
+                        <table className="list ranking">
+                          <thead>
+                            <tr>
+                              {[
+                                "Estudiante",
+                                "Universidad",
+                                "Promedio",
+                                "Opciones",
+                                "",
+                              ].map((s) => (
+                                <th key={s}>{s}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {ranked.slice(0, 5).map((s) => (
+                              <tr key={s.id} onClick={() => profile(s)}>
+                                <td>
+                                  <Identity s={s} />
+                                </td>
+                                <td>{s.university}</td>
+                                <td>
+                                  <b>{s.average}</b> / 100
+                                </td>
+                                <td>{available(s).length} disponibles</td>
+                                <td>
+                                  <button className="plain">
+                                    Comparar
+                                    <ArrowRight />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        {!ranked.length && (
+                          <p>No hay matrículas elegibles con esta selección.</p>
+                        )}
+                      </div>
+                    )}
+                  </section>
                 </>
               )}
-              {(page === "Beneficios" || page === "Requisitos") && (
+              {page === "Estudiantes" && (
+                <Directory students={students} open={profile} />
+              )}
+              {page === "Fuentes" && (
+                <div className="grid">
+                  {schools.map((u, i) => {
+                    const list = students.filter((s) => s.university === u);
+                    return (
+                      <section key={u} className="card">
+                        <Landmark />
+                        <h3>{u}</h3>
+                        <p>
+                          {list.length} matrículas · Escala 0–{[100, 20, 10][i]}
+                          <br />
+                          Promedio consolidado{" "}
+                          {(
+                            list.reduce((a, s) => a + s.average, 0) /
+                            (list.length || 1)
+                          ).toFixed(1)}
+                          /100
+                        </p>
+                        <small>{date(catalog.updated)}</small>
+                        <button onClick={() => show(u)}>
+                          Ver matrículas
+                          <ArrowRight />
+                        </button>
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
+              {page === "Beneficios" && (
                 <div className="grid">
                   {rules.map((r) => (
-                    <section key={r.id} className={"card " + r.id}>
+                    <section key={r.id} className={"card " + kindOf(r)}>
                       <div className="pair">
                         <RuleIcon r={r} />
                         <strong>{r.percent}%</strong>
                       </div>
                       <h3>{r.name}</h3>
-                      <p>
-                        Promedio mínimo de <b>{r.minimum}/100</b>
-                        <br />
-                        {r.id === "academica"
-                          ? "Desde el semestre " + r.semester + " · "
-                          : ""}
-                        Matrícula activa
-                      </p>
+                      <p>{info(r)}</p>
+                      <small>
+                        {r.paused
+                          ? "Pausado"
+                          : students.filter((s) => evaluate(s, r).eligible)
+                              .length + " matrículas elegibles"}
+                      </small>
+                      <div className="actions">
+                        <button onClick={() => editor(r)}>
+                          <Pencil />
+                          Editar
+                        </button>
+                        <button
+                          onClick={() => {
+                            select(r);
+                            show(
+                              r.paused
+                                ? "Reactivar beneficio"
+                                : "Pausar beneficio",
+                            );
+                          }}
+                        >
+                          {r.paused ? <Play /> : <Pause />}
+                          {r.paused ? "Reactivar" : "Pausar"}
+                        </button>
+                      </div>
                       <button
-                        onClick={() => {
-                          edit(page === "Requisitos");
-                          select(r);
-                        }}
+                        disabled={r.paused}
+                        onClick={() => start(undefined, r)}
                       >
-                        {page === "Requisitos"
-                          ? "Modificar"
-                          : "Evaluar estudiante"}
+                        Nueva solicitud
                         <ArrowRight />
                       </button>
-                    </section>
-                  ))}
-                </div>
-              )}
-              {page === "Beneficios" && (
-                <section className="panel">
-                  <div className="pair">
-                    <h2>Solicitudes recientes</h2>
-                    <button
-                      className="plain"
-                      onClick={() => navigate("Solicitudes")}
-                    >
-                      Ver todas
-                      <ChevronRight />
-                    </button>
-                  </div>
-                  {requestTable(requests.slice(0, 4))}
-                </section>
-              )}
-              {page === "Estudiantes" && (
-                <Directory students={students} open={(s) => choose(s)} />
-              )}
-              {page === "Fuentes" && (
-                <div className="grid">
-                  {["A", "B", "C"].map((k, i) => (
-                    <section key={k} className="card">
-                      <Landmark />
-                      <h3>Universidad {k}</h3>
-                      <p>
-                        {
-                          students.filter((s) => s.university.endsWith(k))
-                            .length
-                        }{" "}
-                        matrículas · Escala 0–{[100, 20, 10][i]}
-                      </p>
-                      <small>{date(catalog.updated)}</small>
                     </section>
                   ))}
                 </div>
@@ -730,261 +1537,393 @@ function App() {
               {page === "Solicitudes" && (
                 <section className="panel">
                   <div className="pair">
-                    <h2>Historial</h2>
-                    <select
-                      aria-label="Filtrar por estado"
-                      value={state}
-                      onChange={(e) => setState(e.target.value)}
+                    <h2>Historial · {filtered.length}</h2>
+                    <button
+                      disabled={!filtered.length}
+                      onClick={() =>
+                        download(
+                          [
+                            [
+                              "Folio",
+                              "Matrícula",
+                              "Nombre",
+                              "Universidad",
+                              "Beneficio",
+                              "Cobertura (%)",
+                              "Estado",
+                              "Registro",
+                              "Resolución",
+                              "Motivo",
+                            ],
+                            ...filtered.map((r) => [
+                              r.id,
+                              r.student.id,
+                              r.student.name,
+                              r.student.university,
+                              r.rule.name,
+                              r.rule.percent,
+                              r.state,
+                              date(r.created),
+                              r.closed ? date(r.closed) : "",
+                              r.note,
+                            ]),
+                          ],
+                          "solicitudes",
+                        )
+                      }
                     >
-                      <option value="">Todos los estados</option>
-                      {["En revisión", "Aprobada", "Rechazada"].map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
+                      <Download />
+                      Exportar CSV
+                    </button>
                   </div>
                   <label className="search">
                     <Search />
                     <input
-                      placeholder="Buscar por estudiante, matrícula o beneficio"
+                      type="search"
+                      placeholder="Buscar por estudiante, universidad o folio"
                       value={term}
                       onChange={(e) => find(e.target.value)}
                     />
                   </label>
-                  {requestTable(filtered)}
+                  <div className="filters">
+                    <select
+                      aria-label="Estado de solicitud"
+                      value={state}
+                      onChange={(e) => limit(e.target.value)}
+                    >
+                      <option value="">Todos los estados</option>
+                      {states.map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Beneficio"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <option value="">Todos los beneficios</option>
+                      {rules.map((r) => (
+                        <option value={r.id} key={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button onClick={() => sort(!reverse)}>
+                      <ArrowUpDown />
+                      {reverse ? "Más antiguas" : "Más recientes"}
+                    </button>
+                    <button
+                      className="plain"
+                      onClick={() => {
+                        setFilter("");
+                        limit("");
+                        find("");
+                        sort(false);
+                      }}
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                  <RequestList items={filtered} open={details} />
                 </section>
+              )}
+              {page === "Reportes" && (
+                <Reports
+                  students={students}
+                  rules={rules}
+                  requests={requests}
+                  open={details}
+                />
+              )}
+              {page === "Simulador" && (
+                <div className="sim">
+                  <section className="panel">
+                    <h2>Elegí una matrícula</h2>
+                    <Selector
+                      students={students}
+                      selectedId={student?.id}
+                      pick={(s) => {
+                        pick(s);
+                        if (window.innerWidth < 700)
+                          requestAnimationFrame(() =>
+                            document
+                              .querySelector(".sim section:last-child")
+                              ?.scrollIntoView({ behavior: "smooth" }),
+                          );
+                      }}
+                    />
+                  </section>
+                  <section className="panel">
+                    <h2>Comparación de cuotas</h2>
+                    {student ? (
+                      <>
+                        <Profile s={student} />
+                        {compare(student)}
+                      </>
+                    ) : (
+                      <div className="empty">
+                        <Calculator size={32} />
+                        <p>
+                          Seleccioná un estudiante para consultar sus opciones.
+                        </p>
+                      </div>
+                    )}
+                  </section>
+                </div>
               )}
             </>
           )}
         </article>
       </main>
-      {modal && (
+      {dialog && (
         <Modal
-          title={
-            editing
-              ? "Editar requisitos"
-              : record
-                ? "Detalle de solicitud"
-                : rule
-                  ? "Evaluar beneficio"
-                  : "Ficha académica"
-          }
-          close={close}
+          title={dialog}
+          close={() => {
+            if (!busy) close();
+          }}
         >
           {alert}
-          {record ? (
+          {(dialog === "Buscar estudiante" ||
+            schools.includes(dialog) ||
+            dialog === "Matrículas elegibles") && (
+            <Selector
+              students={
+                dialog === "Buscar estudiante"
+                  ? students
+                  : dialog === "Matrículas elegibles"
+                    ? ranked
+                    : (isCentral ? students : ranked).filter(
+                        (s) => s.university === dialog,
+                      )
+              }
+              pick={profile}
+            />
+          )}
+          {dialog === "Ficha académica" && student && (
             <>
-              <Profile s={record.student} />
-              <h3>
-                {record.rule.name} · {record.rule.percent}%
-              </h3>
-              <p>{info(record.rule)}</p>
-              <Tag text={record.state} />
-              <p>Registrada el {date(record.created)}</p>
-              {record.closed ? (
+              <Profile s={student} />
+              {isCentral ? (
                 <>
-                  <p>Resuelta el {date(record.closed)}</p>
-                  <b>Motivo</b>
-                  <p>{record.note}</p>
+                  <p>
+                    Nota de origen ·{" "}
+                    {Number(
+                      (
+                        student.average /
+                        ({ A: 1, B: 5, C: 10 }[student.id[1]] || 1)
+                      ).toFixed(2),
+                    )}{" "}
+                    sobre {{ A: 100, B: 20, C: 10 }[student.id[1]]}
+                  </p>
+                  <a
+                    className="primary wide"
+                    href={
+                      other + "/?matricula=" + encodeURIComponent(student.id)
+                    }
+                  >
+                    Comparar beneficios
+                    <ArrowUpRight />
+                  </a>
                 </>
               ) : (
                 <>
-                  <label>
-                    Motivo de la decisión
-                    <textarea
-                      maxLength={300}
-                      placeholder="Escribí al menos 3 caracteres"
-                      value={note}
-                      onChange={(e) => write(e.target.value)}
-                    />
-                  </label>
-                  <div className="pair">
-                    <button
-                      disabled={busy || note.trim().length < 3}
-                      onClick={() => resolve("Rechazada")}
-                    >
-                      Rechazar
-                    </button>
-                    <button
-                      disabled={busy || note.trim().length < 3}
-                      className="primary"
-                      onClick={() => resolve("Aprobada")}
-                    >
-                      Aprobar
-                    </button>
-                  </div>
+                  <h3>Beneficios por matrícula</h3>
+                  {compare(student)}
+                  <h3>Historial de solicitudes</h3>
+                  {requests
+                    .filter((r) => r.student.id === student.id)
+                    .map((r) => (
+                      <button
+                        className="wide"
+                        key={r.id}
+                        onClick={() => details(r)}
+                      >
+                        {r.rule.name}
+                        <Tag text={r.state} />
+                      </button>
+                    ))}
+                  {!requests.some((r) => r.student.id === student.id) && (
+                    <p>Sin solicitudes registradas.</p>
+                  )}
                 </>
               )}
             </>
-          ) : editing && rule ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const data = new FormData(e.currentTarget);
-                run(async () => {
-                  await api("rules/" + rule.id, "PATCH", {
-                    minimum: Number(data.get("min")),
-                    percent: Number(data.get("pct")),
-                    semester: Number(data.get("sem")),
-                    version: portfolio?.version,
-                  });
-                  close();
-                  notify("Requisitos guardados.");
-                  await load();
-                });
-              }}
-            >
-              <h3>{rule.name}</h3>
-              <label>
-                Promedio mínimo
-                <input
-                  name="min"
-                  type="number"
-                  required
-                  min={0}
-                  max={100}
-                  defaultValue={rule.minimum}
-                />
-              </label>
-              <label>
-                Porcentaje de cobertura
-                <input
-                  name="pct"
-                  type="number"
-                  required
-                  min={1}
-                  max={100}
-                  defaultValue={rule.percent}
-                />
-              </label>
-              {rule.id === "academica" && (
-                <label>
-                  Semestre mínimo
-                  <input
-                    name="sem"
-                    type="number"
-                    required
-                    min={1}
-                    max={30}
-                    defaultValue={rule.semester}
-                  />
-                </label>
-              )}
-              <button disabled={busy} className="primary">
-                Guardar cambios
-              </button>
-            </form>
-          ) : (
+          )}
+          {wizard && (
             <>
-              {rule && (
+              <div className="steps">
+                <b className={!student ? "selected" : ""}>1. Matrícula</b>
+                <b className={student && !rule ? "selected" : ""}>
+                  2. Beneficio
+                </b>
+                <b className={result ? "selected" : ""}>3. Revisión</b>
+              </div>
+              {!student ? (
                 <>
-                  <label>
-                    Beneficio
-                    <select
-                      value={rule.id}
-                      onChange={(e) => {
-                        select(rules.find((r) => r.id === e.target.value));
-                        setResult(undefined);
-                        fail("");
-                      }}
-                    >
-                      {rules.map((r) => (
-                        <option value={r.id} key={r.id}>
-                          {r.name} · {r.percent}%
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <p>{info(rule)}</p>
-                </>
-              )}
-              {chosen ? (
-                <>
-                  <Profile s={chosen} />
-                  {rule ? (
-                    <>
-                      <button
-                        className="plain"
-                        onClick={() => {
-                          choose(undefined);
-                          setResult(undefined);
-                          fail("");
-                        }}
-                      >
-                        <ArrowLeft />
-                        Cambiar matrícula
-                      </button>
-                      {result ? (
-                        <>
-                          <div className={result.eligible ? "notice" : "alert"}>
-                            {result.eligible
-                              ? "Cumple los requisitos para solicitar el " +
-                                result.rule.percent +
-                                "%."
-                              : result.reasons.join(" ")}
-                          </div>
-                          {result.eligible && (
-                            <button
-                              className="primary wide"
-                              disabled={busy}
-                              onClick={submit}
-                            >
-                              Registrar solicitud
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <button
-                          className="primary wide"
-                          disabled={busy}
-                          onClick={() =>
-                            run(async () => {
-                              const r = await api<Result>("evaluate", "POST", {
-                                id: chosen.id,
-                                rule: rule.id,
-                              });
-                              setResult(r);
-                              select(r.rule);
-                            })
-                          }
-                        >
-                          Comprobar requisitos
-                        </button>
-                      )}
-                    </>
-                  ) : isCentral ? (
-                    <a className="primary wide" href={other}>
-                      Abrir UniBenefits <ArrowUpRight />
-                    </a>
-                  ) : (
-                    <button
-                      className="primary wide"
-                      onClick={() => select(rules[0])}
-                    >
-                      Evaluar beneficio
-                    </button>
-                  )}
+                  {rule && <p>{label(rule)}</p>}
+                  <Selector students={students} pick={pick} />
                 </>
               ) : (
                 <>
-                  <label className="search">
-                    <Search />
-                    <input
-                      placeholder="Nombre, documento o matrícula"
-                      value={query}
-                      onChange={(e) => search(e.target.value)}
-                    />
-                  </label>
-                  <div className="choices">
-                    {matching.map((s) => (
-                      <button key={s.id} onClick={() => choose(s)}>
-                        <Identity s={s} />
-                        <strong>{s.average}/100</strong>
+                  <Profile s={student} />
+                  <button
+                    className="plain"
+                    disabled={busy}
+                    onClick={() => {
+                      pick(undefined);
+                      fail("");
+                    }}
+                  >
+                    <ArrowLeft />
+                    Cambiar matrícula
+                  </button>
+                  {!rule ? (
+                    <div className="comparison">
+                      {active.map((r) => (
+                        <button
+                          className="wide pair"
+                          key={r.id}
+                          onClick={() => select(r)}
+                        >
+                          {label(r)}
+                          <Tag
+                            text={
+                              evaluate(student, r).eligible
+                                ? "Cumple"
+                                : "No cumple"
+                            }
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <h3>{label(rule)}</h3>
+                      <p>{info(rule)}</p>
+                      <button
+                        className="plain"
+                        disabled={busy}
+                        onClick={() => {
+                          select(undefined);
+                          fail("");
+                        }}
+                      >
+                        Cambiar beneficio
                       </button>
-                    ))}
-                    {!matching.length && <p>Sin coincidencias.</p>}
-                  </div>
+                      {existing ? (
+                        <button
+                          className="wide"
+                          onClick={() => details(existing)}
+                        >
+                          Ver solicitud vigente
+                          <ChevronRight />
+                        </button>
+                      ) : result?.eligible ? (
+                        <>
+                          <div className="notice">
+                            Cumple los requisitos. El registro quedará en
+                            revisión.
+                          </div>
+                          <button
+                            disabled={busy}
+                            className="primary wide"
+                            onClick={submit}
+                          >
+                            Registrar solicitud
+                          </button>
+                        </>
+                      ) : (
+                        <div className="alert">{result?.reasons.join(" ")}</div>
+                      )}
+                    </>
+                  )}
                 </>
               )}
+            </>
+          )}
+          {["Nuevo beneficio", "Editar beneficio"].includes(dialog) && (
+            <RuleForm
+              rule={rule}
+              students={students}
+              busy={busy}
+              save={changeRule}
+            />
+          )}
+          {rule &&
+            ["Pausar beneficio", "Reactivar beneficio"].includes(dialog) && (
+              <>
+                <h3>{rule.name}</h3>
+                <p>
+                  {rule.paused
+                    ? "Volverá a recibir solicitudes."
+                    : "Se detendrán las nuevas solicitudes. Las ya registradas seguirán disponibles para revisión."}
+                </p>
+                <button
+                  className="primary wide"
+                  disabled={busy}
+                  onClick={() => changeRule({ ...rule, paused: !rule.paused })}
+                >
+                  Confirmar
+                </button>
+              </>
+            )}
+          {record && (
+            <>
+              <Receipt r={record} />
+              <div className="noPrint">
+                <button className="plain" onClick={() => window.print()}>
+                  <Printer />
+                  Imprimir comprobante
+                </button>
+                {!record.closed && (
+                  <>
+                    <label>
+                      Motivo de la decisión
+                      <textarea
+                        maxLength={300}
+                        placeholder="Escribí al menos 3 caracteres"
+                        value={note}
+                        onChange={(e) => write(e.target.value)}
+                      />
+                    </label>
+                    {decision ? (
+                      <>
+                        <p>
+                          La solicitud quedará como <b>{decision}</b>. La
+                          decisión será definitiva.
+                        </p>
+                        <div className="pair">
+                          <button disabled={busy} onClick={() => decide("")}>
+                            Volver
+                          </button>
+                          <button
+                            disabled={busy || note.trim().length < 3}
+                            className="primary"
+                            onClick={resolve}
+                          >
+                            Confirmar decisión
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="pair">
+                        <button
+                          disabled={busy || note.trim().length < 3}
+                          onClick={() => decide("Rechazada")}
+                        >
+                          Rechazar
+                        </button>
+                        <button
+                          className="primary"
+                          disabled={busy || note.trim().length < 3}
+                          onClick={() => decide("Aprobada")}
+                        >
+                          Aprobar
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
             </>
           )}
         </Modal>
