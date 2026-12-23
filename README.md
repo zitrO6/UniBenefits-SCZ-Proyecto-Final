@@ -4,7 +4,7 @@ Versión 3 · Proyecto final de Programación IV · Santa Cruz de la Sierra · D
 
 Dos aplicaciones web nuevas y tres servicios universitarios de demostración. El repositorio reúne ambas etapas para poder probarlas juntas. El programa inicia cinco servidores NestJS en un proceso de Node.js. Las aplicaciones se comunican por HTTP local y comparten tipos de TypeScript y componentes de React. La carpeta de las actividades anteriores queda intacta.
 
-[Informe técnico](docs/Informe-UniBenefits-SCZ.pdf) · [Arquitectura y UML](docs/arquitectura.md) · [Resultados de las 18 pruebas](docs/evidencias/pruebas.txt)
+[Informe técnico (PDF)](docs/Informe-UniBenefits-SCZ.pdf) · [Informe editable (Word)](docs/Informe-UniBenefits-SCZ.docx) · [Arquitectura y UML](docs/arquitectura.md) · [Resultados de las 18 pruebas](docs/evidencias/pruebas.txt)
 
 ## Un documento con tres matrículas
 
@@ -63,7 +63,7 @@ En Estudiantes, pulsar Añadir estudiante. Usar un documento ficticio y seleccio
 - [Etapa 1 · UniConnect](src/connect) y [etapa 2 · UniBenefits](src/benefits).
 - [Interfaz](web) · [persistencia y contratos](src/shared) · [pruebas](test).
 - [Arquitectura y decisiones](docs/arquitectura.md) · [API](docs/api.md) · [Postman](docs/SCZ.postman_collection.json).
-- [Informe técnico](docs/Informe-UniBenefits-SCZ.pdf) · [resultados](docs/evidencias/pruebas.txt) · [evidencia de integración](docs/evidencias/demo.txt).
+- [Informe técnico (PDF)](docs/Informe-UniBenefits-SCZ.pdf) · [Informe editable (Word)](docs/Informe-UniBenefits-SCZ.docx) · [resultados](docs/evidencias/pruebas.txt) · [evidencia de integración](docs/evidencias/demo.txt).
 - [Guía de entrega y GitHub](docs/entrega.md).
 
 Si aparece EADDRINUSE cerrar la ejecución anterior. Si no se actualiza una pantalla, pulsar Actualizar y revisar la consola. Si falla la base PostgreSQL usar docker compose ps para comprobar su estado. Si npm no encuentra package.json comprobar la carpeta actual con Get-Location.
