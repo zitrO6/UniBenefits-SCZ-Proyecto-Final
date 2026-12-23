@@ -5,8 +5,8 @@ UNIBENEFITS SCZ  /  PROGRAMACIÓN IV
 3. Cuando veas las direcciones, abrí en Chrome
    http://127.0.0.1:3105    UniBenefits
    http://127.0.0.1:3102    UniConnect
-4. En UniBenefits pulsá Nueva solicitud y buscá DEMO-001.
-   Elegí UC-2026-001 y pulsá Comprobar requisitos. El promedio es 92.
+4. En UniBenefits abrí Simulador y buscá DEMO-001.
+   Elegí UC-2026-001 y seleccioná Solicitar en Beca de excelencia. El promedio es 92.
    Registrá la solicitud, abrila en el historial e ingresá el motivo de tu decisión.
 5. Detené los servicios con Ctrl+C. Al reiniciar se mantienen las solicitudes.
 

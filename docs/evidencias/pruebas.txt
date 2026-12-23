@@ -1,23 +1,35 @@
-✔ Umbral inclusivo y cambio de estrategia (0.737223ms)
-✔ Una matrícula inactiva con promedio alto queda fuera (0.100342ms)
-✔ C rechaza notas superiores a 10 (0.381677ms)
-✔ Una fuente caída conserva la última copia completa y detecta escrituras obsoletas (3.598915ms)
+
+> final-scz@1.0.0 test
+> npm run build && node --test dist/test/*.test.js
+
+
+> final-scz@1.0.0 build
+> tsc && node tools/build.cjs
+
+✔ Umbral inclusivo y cambio de estrategia (0.77083ms)
+✔ Una matrícula inactiva con promedio alto queda fuera (0.101923ms)
+✔ C rechaza notas superiores a 10 (0.469976ms)
+✔ Una fuente caída conserva la última copia completa y detecta escrituras obsoletas (5.732741ms)
 ▶ Cinco servicios HTTP y persistencia
-  ✔ Normalización A, B, C y aislamiento por matrícula (24.821843ms)
-  ✔ Filtros combinados sin tildes y búsqueda vacía (6.427787ms)
-  ✔ No se aceptan matrículas desconocidas ni promedios manipulados (12.692526ms)
-  ✔ Se evitan duplicados y decisiones sin motivo (8.566741ms)
-  ✔ Cambio de regla sin alterar el historial (12.163719ms)
-  ✔ Aprobación y cierre irreversible desde la API (5.215976ms)
-  ✔ Tras un rechazo se admite otra solicitud (7.172531ms)
-  ✔ Persistencia después de reiniciar todos los servicios (18.521929ms)
-✔ Cinco servicios HTTP y persistencia (221.449592ms)
-✔ Equivalencia de la referencia y Strategy en 144 combinaciones (0.371661ms)
-ℹ tests 14
+  ✔ Normalización A, B, C y aislamiento por matrícula (27.496424ms)
+  ✔ Filtros combinados sin tildes y búsqueda vacía (6.826767ms)
+  ✔ No se aceptan matrículas desconocidas ni promedios manipulados (12.156664ms)
+  ✔ Se evitan duplicados y decisiones sin motivo (4.730004ms)
+  ✔ Cambio de regla sin alterar el historial (9.625026ms)
+  ✔ Aprobación y cierre irreversible desde la API (3.381746ms)
+  ✔ Tras un rechazo se admite otra solicitud (7.032166ms)
+  ✔ Persistencia después de reiniciar todos los servicios (19.128359ms)
+  ✔ Crear beneficio y comprobar requisitos de avance (10.728015ms)
+  ✔ Pausa bloquea el alta sin alterar la decisión pendiente y admite reactivación (16.86168ms)
+  ✔ Alta, validación y protección del catálogo de ejemplo (11.404592ms)
+  ✔ Cambios de promedio, historial, sincronización y reinicio (28.802078ms)
+✔ Cinco servicios HTTP y persistencia (340.113218ms)
+✔ Equivalencia de la referencia y Strategy en 144 combinaciones (0.313301ms)
+ℹ tests 18
 ℹ suites 0
-ℹ pass 14
+ℹ pass 18
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 459.261862
+ℹ duration_ms 715.676658

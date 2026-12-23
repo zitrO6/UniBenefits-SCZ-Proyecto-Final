@@ -18,8 +18,27 @@ Todas las rutas se sirven en http://127.0.0.1 con el puerto indicado. Los cuerpo
 |3105|POST /api/evaluate|Evaluar sin guardar|
 |3105|POST /api/requests|Reevaluar y registrar|
 |3105|PATCH /api/requests/{id}|Decidir y dejar un motivo|
+|3102 y 3105|POST /api/students|Crear una matrícula propia y devolver su identificador|
+|3102 y 3105|PATCH /api/students/{id}|Actualizar una ficha propia con su revisión vigente|
+|3105|POST /api/rules|Crear un beneficio con la versión actual del portafolio|
 |3105|PATCH /api/rules/{id}|Actualizar una regla|
 
 Evaluar o registrar con `{"id":"UC-2026-001","rule":"excelencia"}`. Las otras opciones son academica y descuento. Resolver usando el identificador que devolvió el registro y `{"state":"Aprobada","note":"Requisitos revisados"}`. También se acepta Rechazada. Para cambiar academica usar `{"minimum":85,"semester":3,"percent":30,"version":0}` sustituyendo version por el valor actual de portfolio.
 
 La API devuelve 400 ante valores inválidos, 404 ante identificadores desconocidos, 409 ante duplicados, decisiones cerradas o versiones obsoletas y 503 cuando una fuente no responde. Una búsqueda sin coincidencias devuelve una colección vacía.
+
+## Ejemplo de alta de una matrícula
+
+Enviar a `POST http://127.0.0.1:3105/api/students` como JSON. La API espera el promedio ya convertido a la escala de 0 a 100.
+
+```json
+{"name":"Alicia Montes","doc":"SCZ-971","university":"Universidad B","career":"Arquitectura","semester":6,"status":"Activo","average":95}
+```
+
+Para editar, enviar la ficha completa con la última `revision` a la ruta PATCH de esa matrícula. Otro registro del mismo documento, universidad y carrera genera conflicto. Las fichas de ejemplo no se pueden modificar.
+
+Para crear un beneficio, consultar primero `GET /api/portfolio`. Enviar a `POST /api/rules` un cuerpo como el siguiente con la versión obtenida.
+
+```json
+{"name":"Beca de permanencia","kind":"academica","minimum":80,"semester":4,"percent":25,"paused":false,"version":0}
+```
